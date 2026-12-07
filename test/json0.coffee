@@ -572,6 +572,8 @@ genTests = (type) ->
         roundTrips {x: randomArray()}, {x: randomArray()}
 
   describe 'object', ->
+    afterEach -> delete Object.prototype.polluted
+
     it 'passes sanity checks', ->
       assert.deepEqual {x:'a', y:'b'}, type.apply {x:'a'}, [{p:['y'], oi:'b'}]
       assert.deepEqual {}, type.apply {x:'a'}, [{p:['x'], od:'a'}]
@@ -668,6 +670,38 @@ genTests = (type) ->
     it 'disallows modification of prototype property objects', ->
       obj = {x:'a'}
       assert.throws -> type.apply obj, [{p:['toString', 'name'], oi:'oops'}]
+
+    it 'rejects a key the child inherits when its parent owns that key', ->
+      assert.throws -> type.apply {a: {constructor: 0, b: {}}},
+        [{p:['a', 'b', 'constructor', 'prototype', 'polluted'], oi:'oops'}]
+      assert.strictEqual {}.polluted, undefined
+
+    it 'rejects a key the child inherits when an inserted parent owns that key', ->
+      op = [
+        {p:['a'], oi:{constructor: 0, b: {}}}
+        {p:['a', 'b', 'constructor', 'prototype', 'polluted'], oi:'oops'}
+      ]
+      assert.throws -> type.apply {}, op
+      assert.strictEqual {}.polluted, undefined
+
+    it 'rejects reaching Object.prototype through a primitive element', ->
+      assert.throws -> type.apply {x:'a'},
+        [{p:['x', 'constructor', '__proto__', '__proto__', 'polluted'], oi:'oops'}]
+      assert.strictEqual {}.polluted, undefined
+
+    it 'allows operating on an own key that shadows a prototype name', ->
+      doc = {constructor: {prototype: {}}}
+      result = type.apply doc, [{p:['constructor', 'prototype', 'x'], oi:'b'}]
+      assert.strictEqual result.constructor.prototype.x, 'b'
+      assert.strictEqual {}.x, undefined
+
+    it 'throws a controlled error descending through a missing, null or primitive element', ->
+      assert.throws (-> type.apply {}, [{p:['missing', 'toString'], oi:'z'}]),
+        /Referenced element not an object/
+      assert.throws (-> type.apply {x: null}, [{p:['x', 'constructor'], oi:'z'}]),
+        /Referenced element not an object/
+      assert.throws (-> type.apply {x: 'a'}, [{p:['x', 'y'], oi:'z'}]),
+        /Referenced element not an object/
 
     it 'throws when the insertion key is a number', ->
       assert.throws -> type.apply {'1':'a'}, [{p:[2], oi: 'a'}]
